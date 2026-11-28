@@ -67,6 +67,7 @@ export const ROUTE_DEFAULTS: Record<ServiceKey, { origin: string; destination: s
   china: { origin: 'China', destination: 'Kandahar' },
   tashkent: { origin: 'Kandahar', destination: 'Tashkent' },
   kabul_air: { origin: 'Kandahar', destination: 'Kabul' },
+  delhi_kabul: { origin: 'Delhi', destination: 'Kabul' },
   other: { origin: 'Kandahar', destination: '' },
 };
 
@@ -83,6 +84,7 @@ const CATEGORY_KIND: Record<CostCategory, PartyKind> = {
   kabul_rent: 'agent',
   kabul_agent: 'agent',
   china_agent: 'agent',
+  india_agent: 'agent',
   customs: 'agent',
   agent_fee: 'agent',
   other: 'other',
@@ -694,8 +696,8 @@ export function newForm(service: ServiceKey, todayStr: string, clientId: number 
     per: t.per === 'fixed' ? '' : t.per,
     new_payee_kind: defaultPayeeKind(t.category),
   }));
-  // Courier parcels carry many kinds of things, each listed on the invoice.
-  const items = Array.from({ length: service === 'ups' ? 3 : 1 }, () => ({ description: '', pieces: '', kg: '' }));
+  // Courier parcels and goods from India carry many kinds of things, each listed on the invoice.
+  const items = Array.from({ length: service === 'ups' || service === 'delhi_kabul' ? 3 : 1 }, () => ({ description: '', pieces: '', kg: '' }));
   return { form, charges, costs, items };
 }
 

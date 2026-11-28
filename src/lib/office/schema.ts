@@ -264,4 +264,24 @@ CREATE TABLE office_shipment_items (
 CREATE INDEX office_shipment_items_shipment ON office_shipment_items (shipment_id, sort);
 `,
   },
+  {
+    // A new section: shipments from India, Delhi → Kabul. The list of
+    // sections a shipment may belong to is widened to include it.
+    id: 4,
+    sql: `
+-- Drop the old rule whatever it is called (normally office_shipments_service_check).
+DO $$
+DECLARE c record;
+BEGIN
+  FOR c IN SELECT conname FROM pg_constraint
+            WHERE conrelid = 'office_shipments'::regclass AND contype = 'c'
+              AND pg_get_constraintdef(oid) LIKE '%service%'
+  LOOP
+    EXECUTE format('ALTER TABLE office_shipments DROP CONSTRAINT %I', c.conname);
+  END LOOP;
+END $$;
+ALTER TABLE office_shipments ADD CONSTRAINT office_shipments_service_check
+  CHECK (service IN ('ups','china','tashkent','kabul_air','delhi_kabul','other'));
+`,
+  },
 ];

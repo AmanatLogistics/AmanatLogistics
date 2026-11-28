@@ -183,7 +183,7 @@ for (const [from, to] of [['2000-01-01', '2100-12-31'], [`${year}-01-01`, `${yea
   same(`P&L ${tag} office expenses`, app.pnl.officeExpenses, officeExp);
   same(`P&L ${tag} transfer fees`, app.pnl.transferFees, fees);
   same(`P&L ${tag} net profit`, app.pnl.netProfit, round2(revenue - direct - officeExp - fees));
-  for (const svc of ['ups', 'china', 'tashkent', 'kabul_air', 'other']) {
+  for (const svc of new Set([...shipments.map((s) => s.service), ...app.pnl.byService.map((x) => x.service)])) {
     const sIds = new Set(shipsIn.filter((s) => s.service === svc).map((s) => s.id));
     const r = sum(charges.filter((c) => sIds.has(c.shipment_id)), (c) => N(c.usd));
     const c = sum(costs.filter((x) => sIds.has(x.shipment_id)), (x) => N(x.usd));

@@ -11,7 +11,7 @@ website footer.
 
 ## How the business works (what the system models)
 
-Five lines of business ("sections", `src/lib/office/services.ts`):
+Six lines of business ("sections", `src/lib/office/services.ts`):
 
 | key | section | how it runs | billed by |
 |---|---|---|---|
@@ -19,7 +19,12 @@ Five lines of business ("sections", `src/lib/office/services.ts`):
 | `china` | China consolidation | clients hand cartons to our person in China, who loads and brings them to Kandahar. Client pays on arrival; we pay the China agent and keep a margin. | CBM |
 | `tashkent` | Air via Tashkent | Kandahar truck → Hairatan (documents agent, cash) → transload to Tashkent truck (Tashkent agent: loading/unloading) → Tashkent airport partner (price per kg, all-in) → airway bill. Client pays (full or part) — often cash to our sarafi agent in Tashkent, or hawala. Tashkent person paid by the airway bill. | kg |
 | `kabul_air` | Air via Kabul airport | Kandahar → Kabul; airline (Ariana Afghan, Kam Air) paid to its bank account. | kg |
+| `delhi_kabul` | Delhi → Kabul — from India | goods coming from India: the Delhi agent (cost category `india_agent`) collects, packs and does the export papers; flown Delhi → Kabul (airline, per kg); cleared at Kabul customs. | kg |
 | `other` | Other shipments | dry fruit etc. on other routes | kg |
+
+Adding a section: an entry in `SERVICES` (services.ts), its `ROUTE_DEFAULTS`
+(shipments.ts), and a new migration that widens `office_shipments_service_check`
+(see migration 4). Every list, menu, dashboard tile and report reads `SERVICE_KEYS`.
 
 Trucks come from different owners each time → each cost line has its own payee.
 Office expenses (rent, salaries, internet…) are separate from shipments.
