@@ -162,7 +162,7 @@ export const KINDS: Record<ImportKind, { label: string; what: string; cols: Col[
     what: 'One row per shipment. Leave ref empty to get a new number; keep your old number by filling it in.',
     cols: [
       { key: 'ref', help: 'your old shipment number (optional)' },
-      { key: 'service', required: true, help: 'ups, china, tashkent, kabul_air or other (or its name, e.g. "Tashkent Air")' },
+      { key: 'service', required: true, help: 'ups, china, tashkent, kabul_air, delhi_kabul or other (or its name, e.g. "Tashkent Air")' },
       { key: 'ship_date', required: true, help: 'YYYY-MM-DD or DD/MM/YYYY' },
       { key: 'client_name', required: true, help: 'matched by name' },
       { key: 'origin', help: '' },

@@ -1,10 +1,10 @@
 /**
- * The five lines of business ("sections"), as the office actually runs them.
+ * The lines of business ("sections"), as the office actually runs them.
  * Each has its own dashboard, and a new shipment of that kind starts with the
  * cost lines it always has, so nobody has to remember them.
  */
 
-export type ServiceKey = 'ups' | 'china' | 'tashkent' | 'kabul_air' | 'other';
+export type ServiceKey = 'ups' | 'china' | 'tashkent' | 'kabul_air' | 'delhi_kabul' | 'other';
 
 export interface CostTemplate {
   category: CostCategory;
@@ -34,6 +34,7 @@ export const COST_CATEGORIES = {
   kabul_rent: 'Kabul rent',
   kabul_agent: 'Kabul agent charges',
   china_agent: 'China agent (per CBM)',
+  india_agent: 'India agent (Delhi)',
   customs: 'Customs & duties',
   agent_fee: 'Other agent fee',
   other: 'Other cost',
@@ -88,6 +89,19 @@ export const SERVICES: Record<ServiceKey, ServiceDef> = {
       { category: 'truck', description: 'Truck Kandahar → Kabul', per: 'fixed' },
       { category: 'documents', description: 'Documents & clearance', per: 'fixed' },
       { category: 'airline', description: 'Airline freight (per kg)', per: 'kg' },
+    ],
+  },
+  delhi_kabul: {
+    key: 'delhi_kabul',
+    label: 'Delhi → Kabul — from India',
+    short: 'Delhi–Kabul',
+    route: 'Goods coming from India: our Delhi agent collects and packs them and does the export papers, they fly Delhi → Kabul, and are cleared at Kabul customs.',
+    unit: 'kg',
+    chargeTemplate: [{ description: 'Freight Delhi → Kabul', per: 'kg' }],
+    costTemplate: [
+      { category: 'india_agent', description: 'Delhi agent — pickup, packing & export papers', per: 'fixed' },
+      { category: 'airline', description: 'Air freight Delhi → Kabul (per kg)', per: 'kg' },
+      { category: 'customs', description: 'Kabul customs & clearance', per: 'fixed' },
     ],
   },
   other: {
