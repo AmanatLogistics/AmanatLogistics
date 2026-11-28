@@ -156,7 +156,8 @@ if (Astro.request.method === 'POST') {
 - Mobile: forms stack (`.o-row` does this), tables scroll (`.o-table-wrap`).
 - Print pages (invoice, statement) are standalone HTML (no OfficeLayout) with
   `@page { size: A4; margin: 14mm }`, a Print button (`.no-print`), the maroon
-  logo `/images/brand-logo-maroon.png` and the letterhead from `getSettings()`.
+  logo `/images/amanat-logo-horizontal.png` (it carries the name, so the name is
+  not printed beside it) and the letterhead from `getSettings()`.
 
 ## Local development
 

@@ -96,9 +96,9 @@ const place = [party.city, party.country].filter(Boolean).join(', ');
       .st-bar { max-width: 210mm; margin: 0 auto; padding: 14px 16px; display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
       .st-sheet { background: #fff; max-width: 210mm; margin: 0 auto 32px; padding: 14mm; box-shadow: 0 2px 14px rgba(0, 0, 0, 0.12); }
       .st-head { display: flex; justify-content: space-between; gap: 20px; align-items: flex-end; border-bottom: 3px solid var(--o-maroon); padding-bottom: 12px; }
-      .st-brand img { display: block; width: 78px; height: auto; margin-bottom: 6px; }
-      .st-brand strong { display: block; font-family: var(--o-font-head); font-size: 22px; color: var(--o-maroon); line-height: 1.1; }
-      .st-brand span { display: block; color: var(--o-muted); font-size: 12px; }
+      /* The logo carries the company name, as on the invoice. */
+      .st-brand img { display: block; width: 54mm; max-width: 100%; height: auto; }
+      .st-brand span { display: block; color: var(--o-muted); font-size: 12px; margin-top: 1.5mm; padding-left: 0.6mm; }
       .st-contact { text-align: right; font-size: 12px; color: #463a40; white-space: pre-line; }
       .st-title { display: flex; justify-content: space-between; gap: 20px; align-items: flex-end; margin: 18px 0 14px; flex-wrap: wrap; }
       .st-title h1 { font-family: var(--o-font-head); font-size: 24px; margin: 0; letter-spacing: 0.02em; text-transform: uppercase; }
@@ -160,8 +160,7 @@ const place = [party.city, party.country].filter(Boolean).join(', ');
     <main class="st-sheet">
       <header class="st-head">
         <div class="st-brand">
-          <img src="/images/brand-logo-maroon.png" alt="" width="78" height="74" />
-          <strong>{company}</strong>
+          <img src="/images/amanat-logo-horizontal.png" alt={company} width="927" height="270" />
           {settings.companyTagline && <span>{settings.companyTagline}</span>}
         </div>
         <div class="st-contact">
