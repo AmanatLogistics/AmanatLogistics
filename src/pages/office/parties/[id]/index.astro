@@ -41,6 +41,7 @@ import {
   balanceHeadline,
   balanceExplained,
   statementView,
+  statementAfnTotals,
   statementHeads,
   statementRange,
   quickRanges,
@@ -117,6 +118,7 @@ const todayStr = today();
 const range = statementRange(sp);
 const heads = statementHeads(mode);
 const st = party && tab === 'statement' ? await statementView(party.id, mode, range.from, range.to) : null;
+const afn = st && !isClient ? await statementAfnTotals(st) : null;
 // With no end date the closing balance is today's balance — it must match the ledger's to the cent.
 const stMismatch = !!(st && bal && (!st.consistent || (!range.to && Math.round(st.closing * 100) !== Math.round(bal.balance * 100))));
 const words = (b: number) => balanceWords(b, mode);
@@ -133,14 +135,14 @@ const lastLine = st && st.rows.length ? st.rows[st.rows.length - 1].date : null;
 const closingDate = range.to ?? (lastLine && lastLine > todayStr ? lastLine : todayStr);
 
 if (party && st && sp.get('format') === 'csv') {
-  const nativeBalances = isClient ? [] : st.currencyBalances;
+  const emptyAfn = afn ? ['', '', '', ''] : [];
   return csvResponse(
     `statement-${party.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}-${todayStr}.csv`,
-    ['Date', 'Shipment', 'Pieces', 'Weight (kg)', 'What', 'Description', `${heads.bill} (USD)`, `${heads.pay} (USD)`, 'Original amount', 'Currency', 'Balance (USD, + they owe us, − we owe them)', 'Balance in words', ...nativeBalances.map(({ currency }) => `Balance in original ${currency} (+ they owe us, − we owe them)`)],
+    ['Date', 'Shipment', 'Pieces', 'Weight (kg)', 'What', 'Description', `${heads.bill} (USD)`, `${heads.pay} (USD)`, 'Original amount', 'Currency', 'Balance (USD, + they owe us, − we owe them)', 'Balance in words', ...(afn ? ['Billed total (AFN equivalent)', 'Paid total (AFN equivalent)', 'Closing balance (AFN equivalent)', 'AFN per USD'] : [])],
     [
-      [range.from ?? '', '', '', '', 'Opening balance', range.from ? `Everything before ${range.from}` : 'Start of account', '', '', '', '', st.opening, words(st.opening).text, ...nativeBalances.map(({ opening }) => opening)],
-      ...st.rows.map((r) => [r.date, r.ref, r.showLoad ? r.pieces : null, r.showLoad ? r.weight_kg : null, r.what, r.detail, r.bill, r.pay, r.amount, r.currency, r.balance, words(r.balance).text, ...nativeBalances.map(() => null)]),
-      [closingDate, '', st.totalPieces || '', st.totalWeight || '', 'Closing balance', '', st.totalBill, st.totalPay, '', '', st.closing, words(st.closing).text, ...nativeBalances.map(({ closing }) => closing)],
+      [range.from ?? '', '', '', '', 'Opening balance', range.from ? `Everything before ${range.from}` : 'Start of account', '', '', '', '', st.opening, words(st.opening).text, ...emptyAfn],
+      ...st.rows.map((r) => [r.date, r.ref, r.showLoad ? r.pieces : null, r.showLoad ? r.weight_kg : null, r.what, r.detail, r.bill, r.pay, r.amount, r.currency, r.balance, words(r.balance).text, ...emptyAfn]),
+      [closingDate, '', st.totalPieces || '', st.totalWeight || '', 'Closing balance', '', st.totalBill, st.totalPay, '', '', st.closing, words(st.closing).text, ...(afn ? [afn.billed, afn.paid, afn.closing, afn.rate] : [])],
     ],
   );
 }
@@ -235,7 +237,7 @@ const place = [party?.city, party?.country].filter(Boolean).join(', ');
 
         <div class="o-grid-2" style="margin-bottom:16px">
           <div class="o-card">
-            <div class="small muted" style="font-weight:600;text-transform:uppercase;letter-spacing:.06em">{isClient ? 'Balance today' : 'Balance today (USD equivalent)'}</div>
+            <div class="small muted" style="font-weight:600;text-transform:uppercase;letter-spacing:.06em">Balance today</div>
             <div class:list={[headTone]} style="font-family:var(--o-font-head);font-size:28px;font-weight:700;line-height:1.15;margin-top:4px">{headline}</div>
             <p class="muted" style="margin:8px 0 0">{balanceExplained(bal)}</p>
             {expenses.n > 0 && (
@@ -331,27 +333,11 @@ const place = [party?.city, party?.country].filter(Boolean).join(', ');
                   <a class="o-btn sm" href={withParams(Astro.url, { format: 'csv', tab: null, page: null })} data-astro-prefetch="false" download>Download CSV</a>
                 </span>
               </div>
-              {!isClient && (
-                <div class="o-stats">
-                  {st.currencyBalances.map(({ currency, opening, closing }) => {
-                    const balance = balanceWords(closing, mode, currency);
-                    return (
-                      <div class="o-stat">
-                        <div class="label">{currency} closing balance</div>
-                        <div class:list={['value', balance.tone]}>{balance.text}</div>
-                        {range.from && <div class="sub">Opening balance · {balanceWords(opening, mode, currency).text}</div>}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
               <p class="o-help" style="margin:-4px 0 12px">
                 {isClient
                   ? '“Billed” is what we charged them for shipments; “They paid” is money they gave us. The balance after each line says who owes whom.'
                   : '“We owe them” is what they charged us for work on our shipments; “Paid” is money we gave them. The balance after each line says who owes whom.'}
-                {' '}{isClient
-                  ? 'Amounts are in US dollars; a figure entered in another currency shows it underneath.'
-                  : 'The balances above use each transaction’s original currency. The table below shows USD equivalents at recorded exchange rates.'}
+                {' '}Amounts are in US dollars; a figure entered in another currency shows it underneath.
               </p>
               <div class="o-table-wrap">
                 <table class="o-table">
@@ -425,15 +411,18 @@ const place = [party?.city, party?.country].filter(Boolean).join(', ');
                       <td class="num">{st.totalPieces ? fmtNum(st.totalPieces, 0) : ''}</td>
                       <td class="num">{st.totalWeight ? fmtNum(st.totalWeight) : ''}</td>
                       <td></td>
-                      <td class="num">{usd(st.totalBill)}</td>
-                      <td class="num">{usd(st.totalPay)}</td>
+                      <td class="num">{usd(st.totalBill)}{afn && <div class="small muted">{fmtNum(afn.billed)} AFN</div>}</td>
+                      <td class="num">{usd(st.totalPay)}{afn && <div class="small muted">{fmtNum(afn.paid)} AFN</div>}</td>
                       <td></td>
                     </tr>
                     <tr>
-                      <td colspan="4">Closing balance on {fmtDate(closingDate)}</td>
+                      <td colspan="4">
+                        Closing balance on {fmtDate(closingDate)}
+                        {afn && <div class="small muted">AFN equivalents at {fmtNum(afn.rate, 6)} AFN per USD</div>}
+                      </td>
                       <td></td>
                       <td></td>
-                      <td class:list={['num', words(st.closing).tone === 'neg' && 'neg']}>{words(st.closing).text}</td>
+                      <td class:list={['num', words(st.closing).tone === 'neg' && 'neg']}>{afn && st.closing === 0 ? `Settled · ${usd(0)}` : words(st.closing).text}{afn && <div class="small">{fmtNum(Math.abs(afn.closing))} AFN</div>}</td>
                     </tr>
                   </tfoot>
                 </table>

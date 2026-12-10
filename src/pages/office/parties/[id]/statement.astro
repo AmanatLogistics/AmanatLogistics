@@ -21,6 +21,7 @@ import {
   modeOf,
   kindLabel,
   statementView,
+  statementAfnTotals,
   statementHeads,
   statementRange,
   readerWords,
@@ -45,6 +46,7 @@ if (!party) {
 const mode = modeOf(party.kind);
 const range = statementRange(Astro.url.searchParams);
 const [settings, st, bal] = await Promise.all([getSettings(), statementView(party.id, mode, range.from, range.to), partyBalance(party.id)]);
+const afn = mode === 'partners' ? await statementAfnTotals(st) : null;
 const heads = statementHeads(mode);
 const todayStr = today();
 const company = settings.companyName || 'Amanat Logistics';
@@ -184,7 +186,7 @@ const place = [party.city, party.country].filter(Boolean).join(', ');
           {party.phone && <div>{party.phone}</div>}
         </div>
         <div class="st-box sum">
-          <div class="lbl">{mode === 'client' ? 'Balance on' : 'USD-equivalent balance on'} {fmtDate(asOf)}</div>
+          <div class="lbl">Balance on {fmtDate(asOf)}</div>
           <div class="value">{readerWords(st.closing)}</div>
           <div class="muted small">Opening balance{range.from ? ` on ${fmtDate(range.from)}` : ''}: {readerWords(st.opening)}</div>
         </div>
@@ -243,13 +245,13 @@ const place = [party.city, party.country].filter(Boolean).join(', ');
               <td class="num">{st.totalPieces ? fmtNum(st.totalPieces, 0) : ''}</td>
               <td class="num">{st.totalWeight ? fmtNum(st.totalWeight) : ''}</td>
               <td></td>
-              <td class="num">{usd(st.totalBill)}</td>
-              <td class="num">{usd(st.totalPay)}</td>
+              <td class="num">{usd(st.totalBill)}{afn && <span class="sub">{fmtNum(afn.billed)} AFN</span>}</td>
+              <td class="num">{usd(st.totalPay)}{afn && <span class="sub">{fmtNum(afn.paid)} AFN</span>}</td>
               <td></td>
             </tr>
             <tr class="close">
               <td colspan="7">Closing balance on {fmtDate(asOf)}</td>
-              <td class="num bal">{readerWords(st.closing)}</td>
+              <td class="num bal">{afn && closing === 0 ? `Settled · ${usd(0)}` : readerWords(st.closing)}{afn && <span class="sub">{fmtNum(Math.abs(afn.closing))} AFN</span>}</td>
             </tr>
           </tfoot>
         </table>
@@ -257,30 +259,16 @@ const place = [party.city, party.country].filter(Boolean).join(', ');
 
       <div class="st-due">
         <div>
-          {mode === 'client' ? (
-            <>
-              <div class="lbl">{closingText.label}</div>
-              <div class="value">{closingText.value}</div>
-            </>
-          ) : (
-            <>
-              <div class="lbl">Closing balances by currency</div>
-              {st.currencyBalances.map(({ currency, opening, closing }) => (
-                <div>
-                  <strong>{currency}</strong> · {readerWords(closing, currency)}
-                  {range.from && <div class="muted small">Opening balance · {readerWords(opening, currency)}</div>}
-                </div>
-              ))}
-            </>
-          )}
+          <div class="lbl">{closingText.label}</div>
+          <div class="value">{closingText.value}</div>
+          {afn && <div>{closing === 0 ? `${usd(0)} · ` : ''}{fmtNum(Math.abs(afn.closing))} AFN equivalent</div>}
         </div>
       </div>
 
       <p class="st-note">
-        {mode === 'client'
-          ? 'All amounts are in US dollars. A figure paid or billed in another currency is shown under its line, converted at the rate of the day.'
-          : 'Each closing balance uses the original transaction currency. The table shows USD equivalents at recorded exchange rates.'}
-        {(mode === 'client' ? closing > 0 : st.currencyBalances.some((balance) => balance.closing > 0)) && settings.paymentInstructions && <><br />{settings.paymentInstructions}</>}
+        All amounts are in US dollars. A figure paid or billed in another currency is shown under its line, converted at the rate of the day.
+        {afn && <><br />AFN totals use the current Office Settings rate of {fmtNum(afn.rate, 6)} AFN per USD.</>}
+        {closing > 0 && settings.paymentInstructions && <><br />{settings.paymentInstructions}</>}
         <br />If anything on this statement looks wrong, please contact us{settings.phone ? ` on ${settings.phone}` : ''} so we can check it together.
       </p>
 

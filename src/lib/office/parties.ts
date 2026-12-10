@@ -19,7 +19,7 @@
  */
 import { q, one, tx, type Runner } from './db';
 import { logActivity } from './activity';
-import { round2, usd } from './money';
+import { rateMap, round2, usd } from './money';
 import { partyBalances, partyStatement, shipmentFigures, type PartyBalance, type ShipmentFigures, type StatementLine } from './ledger';
 import { PARTY_KINDS, COST_CATEGORIES, type PartyKind, type ServiceKey } from './services';
 import { str, cleanAddress } from './form';
@@ -149,23 +149,19 @@ export function csvResponse(filename: string, header: string[], rows: unknown[][
 
 export type Tone = '' | 'pos' | 'neg';
 
-function statementAmount(amount: number, currency?: string): string {
-  return currency ? `${amount.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${currency}` : usd(amount);
-}
-
 /**
  * A ledger balance (> 0 they owe us, < 0 we owe them) in office words.
  *   clients:  "Owes us $X"   "We hold $X for them" (paid in advance)   "Settled"
  *   partners: "We owe $X"    "They owe us $X"                          "Settled"
  * Money we owe is red; settled is green.
  */
-export function balanceWords(balance: number, mode: Mode, currency?: string): { text: string; tone: Tone; owed: 'us' | 'them' | 'none' } {
+export function balanceWords(balance: number, mode: Mode): { text: string; tone: Tone; owed: 'us' | 'them' | 'none' } {
   const b = round2(balance);
   if (b === 0) return { text: 'Settled', tone: 'pos', owed: 'none' };
   if (mode === 'client') {
-    return b > 0 ? { text: `Owes us ${statementAmount(b, currency)}`, tone: '', owed: 'us' } : { text: `We hold ${statementAmount(-b, currency)} for them`, tone: 'neg', owed: 'them' };
+    return b > 0 ? { text: `Owes us ${usd(b)}`, tone: '', owed: 'us' } : { text: `We hold ${usd(-b)} for them`, tone: 'neg', owed: 'them' };
   }
-  return b < 0 ? { text: `We owe ${statementAmount(-b, currency)}`, tone: 'neg', owed: 'them' } : { text: `They owe us ${statementAmount(b, currency)}`, tone: '', owed: 'us' };
+  return b < 0 ? { text: `We owe ${usd(-b)}`, tone: 'neg', owed: 'them' } : { text: `They owe us ${usd(b)}`, tone: '', owed: 'us' };
 }
 
 /** The headline on a party's page: "Haji Gul owes us $1,200.00". */
@@ -201,10 +197,10 @@ export function balanceExplained(p: Pick<PartyBalance, 'billed' | 'received' | '
 }
 
 /** The printed statement speaks to the party: "You owe $X" / "We owe you $X". */
-export function readerWords(balance: number, currency?: string): string {
+export function readerWords(balance: number): string {
   const b = round2(balance);
-  if (b > 0) return `You owe ${statementAmount(b, currency)}`;
-  if (b < 0) return `We owe you ${statementAmount(-b, currency)}`;
+  if (b > 0) return `You owe ${usd(b)}`;
+  if (b < 0) return `We owe you ${usd(-b)}`;
   return 'Settled';
 }
 
@@ -379,7 +375,6 @@ export interface StatementRow extends StatementLine {
 export interface StatementView {
   opening: number;
   closing: number;
-  currencyBalances: Awaited<ReturnType<typeof partyStatement>>['currencyBalances'];
   rows: StatementRow[];
   totalBill: number;
   totalPay: number;
@@ -433,7 +428,23 @@ export async function statementView(partyId: number, mode: Mode, from?: string |
   const totalBill = round2(rows.reduce((a, r) => a + (r.bill ?? 0), 0));
   const totalPay = round2(rows.reduce((a, r) => a + (r.pay ?? 0), 0));
   const consistent = round2(st.opening + sign * (totalBill - totalPay)) === round2(st.closing);
-  return { opening: st.opening, closing: st.closing, currencyBalances: st.currencyBalances, rows, totalBill, totalPay, totalPieces, totalWeight, consistent };
+  return { opening: st.opening, closing: st.closing, rows, totalBill, totalPay, totalPieces, totalWeight, consistent };
+}
+
+/** Convert the existing USD statement totals at the current office AFN rate. */
+export async function statementAfnTotals(statement: Pick<StatementView, 'totalBill' | 'totalPay' | 'closing'>) {
+  const rate = (await rateMap()).AFN;
+  if (!Number.isFinite(rate) || rate <= 0) return null;
+  const convert = (usdAmount: number) => {
+    const amount = round2(Math.abs(usdAmount) * rate);
+    return usdAmount < 0 && amount > 0 ? -amount : amount;
+  };
+  return {
+    rate,
+    billed: convert(statement.totalBill),
+    paid: convert(statement.totalPay),
+    closing: convert(statement.closing),
+  };
 }
 
 /** Column headings for the statement, for our screen and for the printed copy. */

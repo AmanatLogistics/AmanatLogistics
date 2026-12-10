@@ -135,18 +135,7 @@ export interface StatementLine {
   weight_kg: number | null;
 }
 
-export interface StatementCurrencyBalance {
-  currency: string;
-  opening: number;
-  closing: number;
-}
-
-export async function partyStatement(partyId: number, from?: string, to?: string): Promise<{
-  opening: number;
-  lines: StatementLine[];
-  closing: number;
-  currencyBalances: StatementCurrencyBalance[];
-}> {
+export async function partyStatement(partyId: number, from?: string, to?: string): Promise<{ opening: number; lines: StatementLine[]; closing: number }> {
   const rows = await q<Omit<StatementLine, 'balance'> & { sort_ts: string; id: number }>(
     `SELECT * FROM (
        SELECT s.ship_date AS date, 'charge' AS kind, s.ref, s.id AS shipment_id,
@@ -179,22 +168,13 @@ export async function partyStatement(partyId: number, from?: string, to?: string
   let running = 0;
   let opening = 0;
   const lines: StatementLine[] = [];
-  const currencies = new Map<string, StatementCurrencyBalance>();
-  for (const currency of ['USD', 'AFN']) currencies.set(currency, { currency, opening: 0, closing: 0 });
   for (const r of rows) {
-    if (to && r.date > to) break;
     running = round2(running + r.delta);
-
-    const native = currencies.get(r.currency) ?? { currency: r.currency, opening: 0, closing: 0 };
-    // Use the transaction kind for the sign, including discounts and amounts rounded to zero in USD.
-    const nativeDelta = r.kind === 'cost' || r.kind === 'received' ? -r.amount : r.amount;
-    native.closing = round2(native.closing + nativeDelta);
-    currencies.set(r.currency, native);
     if (from && r.date < from) {
       opening = running;
-      native.opening = native.closing;
       continue;
     }
+    if (to && r.date > to) continue;
     // A cost line with no description shows its category's label, not the raw key.
     const description = r.kind === 'cost' && r.description in COST_CATEGORIES
       ? COST_CATEGORIES[r.description as keyof typeof COST_CATEGORIES]
@@ -202,7 +182,7 @@ export async function partyStatement(partyId: number, from?: string, to?: string
     lines.push({ date: r.date, kind: r.kind, ref: r.ref, shipment_id: r.shipment_id, description, delta: r.delta, balance: running, amount: r.amount, currency: r.currency, pieces: r.pieces, weight_kg: r.weight_kg });
   }
   const closing = lines.length ? lines[lines.length - 1].balance : opening;
-  return { opening, lines, closing, currencyBalances: [...currencies.values()] };
+  return { opening, lines, closing };
 }
 
 /* ------------------------------------------------------------------ */
