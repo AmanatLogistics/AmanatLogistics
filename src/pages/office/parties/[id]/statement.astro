@@ -184,7 +184,7 @@ const place = [party.city, party.country].filter(Boolean).join(', ');
           {party.phone && <div>{party.phone}</div>}
         </div>
         <div class="st-box sum">
-          <div class="lbl">Balance on {fmtDate(asOf)}</div>
+          <div class="lbl">{mode === 'client' ? 'Balance on' : 'USD-equivalent balance on'} {fmtDate(asOf)}</div>
           <div class="value">{readerWords(st.closing)}</div>
           <div class="muted small">Opening balance{range.from ? ` on ${fmtDate(range.from)}` : ''}: {readerWords(st.opening)}</div>
         </div>
@@ -257,14 +257,30 @@ const place = [party.city, party.country].filter(Boolean).join(', ');
 
       <div class="st-due">
         <div>
-          <div class="lbl">{closingText.label}</div>
-          <div class="value">{closingText.value}</div>
+          {mode === 'client' ? (
+            <>
+              <div class="lbl">{closingText.label}</div>
+              <div class="value">{closingText.value}</div>
+            </>
+          ) : (
+            <>
+              <div class="lbl">Closing balances by currency</div>
+              {st.currencyBalances.map(({ currency, opening, closing }) => (
+                <div>
+                  <strong>{currency}</strong> · {readerWords(closing, currency)}
+                  {range.from && <div class="muted small">Opening balance · {readerWords(opening, currency)}</div>}
+                </div>
+              ))}
+            </>
+          )}
         </div>
       </div>
 
       <p class="st-note">
-        All amounts are in US dollars. A figure paid or billed in another currency is shown under its line, converted at the rate of the day.
-        {closing > 0 && settings.paymentInstructions && <><br />{settings.paymentInstructions}</>}
+        {mode === 'client'
+          ? 'All amounts are in US dollars. A figure paid or billed in another currency is shown under its line, converted at the rate of the day.'
+          : 'Each closing balance uses the original transaction currency. The table shows USD equivalents at recorded exchange rates.'}
+        {(mode === 'client' ? closing > 0 : st.currencyBalances.some((balance) => balance.closing > 0)) && settings.paymentInstructions && <><br />{settings.paymentInstructions}</>}
         <br />If anything on this statement looks wrong, please contact us{settings.phone ? ` on ${settings.phone}` : ''} so we can check it together.
       </p>
 
