@@ -323,6 +323,7 @@ export function groupParties(list: PartyOption[], order: Direction | 'expense'):
 /* ------------------------------------------------------------------ */
 
 export interface ShipmentBasic {
+  service: string;
   id: number;
   ref: string;
   client_id: number | null;
@@ -334,7 +335,7 @@ export interface ShipmentBasic {
 
 export async function getShipmentBasic(id: number, runner?: Runner): Promise<ShipmentBasic | null> {
   return one<ShipmentBasic>(
-    `SELECT s.id, s.ref, s.client_id, p.name AS client_name, s.ship_date, s.destination, s.status
+    `SELECT s.id, s.ref, s.client_id, p.name AS client_name, s.ship_date, s.destination, s.status, s.service
        FROM office_shipments s LEFT JOIN office_parties p ON p.id = s.client_id WHERE s.id = $1`,
     [id],
     runner,
@@ -732,6 +733,11 @@ export async function readPaymentForm(fd: FormData, existing?: PaymentRow | null
   if (sid) {
     const s = await getShipmentBasic(sid);
     if (!s) return { ok: false, error: 'That shipment was not found — choose again or leave it empty.' };
+    if (s.service === 'delhi_kabul' && currency !== 'AFN' &&
+        (existing?.shipment_id !== sid || existing.account_id !== account.id ||
+         existing.amount !== amt.value || existing.per_usd !== rate.value || existing.direction !== direction)) {
+      return { ok: false, error: 'Choose an AFN account for a new or changed Delhi → Kabul payment.' };
+    }
     if (direction === 'in') {
       if (new_party) return { ok: false, error: `A new name has no shipments yet, so it can't be linked to ${s.ref}. Leave "Link to shipment" empty, or choose ${s.client_name ?? 'the shipment\'s client'} from the list.` };
       if (s.client_id !== party_id) {

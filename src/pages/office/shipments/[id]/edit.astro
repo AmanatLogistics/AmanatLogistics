@@ -41,7 +41,7 @@ if (data && Astro.request.method === 'POST') {
   if (!sameOrigin(Astro.request)) errors = ['That request looked unsafe, so it was blocked. Reload the page and try again.'];
   else {
     const fd = await Astro.request.formData();
-    const r = await submitShipment(fd, user.id, { id: data.shipment.id, client_id: data.shipment.client_id });
+    const r = await submitShipment(fd, user.id, { id: data.shipment.id, client_id: data.shipment.client_id, legacy: data.shipment.service === 'delhi_kabul' ? data : undefined });
     if (r.ok) return Astro.redirect(withMsg(`/office/shipments/${r.id}`, r.message), 303);
     errors = r.errors;
     state = r.state;

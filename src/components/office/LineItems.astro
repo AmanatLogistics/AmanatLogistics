@@ -20,7 +20,7 @@
  * Without JavaScript everything still works: the server does the same sums.
  */
 import type { Currency } from '../../lib/office/money';
-import { round2, toUsd, usd } from '../../lib/office/money';
+import { fmtMoney, round2, toUsd } from '../../lib/office/money';
 import { parseNum } from '../../lib/office/form';
 import { COST_CATEGORIES, PARTY_KINDS } from '../../lib/office/services';
 import { CHARGE_UNITS, PAYEE_KINDS, CATEGORY_KIND_JSON, blankLine, type LineForm, type PayeeGroup } from '../../lib/office/shipments';
@@ -31,19 +31,20 @@ interface Props {
   lines: LineForm[];
   currencies: Currency[];
   rates: Record<string, number>;
+  defaultCurrency?: string;
   /** cost lines: who can be paid, grouped by kind */
   payees?: PayeeGroup[];
   /** show the cost total under the cost lines (admins only — staff never see cost totals) */
   showProfit?: boolean;
 }
-const { name, kind, lines, currencies, rates, payees = [], showProfit = false } = Astro.props;
+const { name, kind, lines, currencies, rates, payees = [], showProfit = false, defaultCurrency } = Astro.props;
 
-const rows = [...lines, blankLine(kind, rates)];
+const rows = [...lines, blankLine(kind, rates, defaultCurrency)];
 const blankIndex = rows.length - 1;
 const known = new Set(payees.flatMap((g) => g.parties.map((p) => String(p.id))));
 
 /** What a line comes to in dollars, the same way the server will save it. */
-function lineUsd(l: LineForm): number | null {
+function lineValue(l: LineForm): number | null {
   let a = parseNum(l.amount);
   if (a === null) {
     const qn = parseNum(l.qty);
@@ -52,15 +53,19 @@ function lineUsd(l: LineForm): number | null {
   }
   const cur = (l.currency || 'USD').toUpperCase();
   const per = cur === 'USD' ? 1 : (parseNum(l.per_usd) ?? rates[cur] ?? null);
-  return a === null || !per || per <= 0 ? null : toUsd(a, per);
+  if (a === null) return null;
+  if (defaultCurrency === 'AFN' && cur === 'AFN') return round2(a);
+  if (!per || per <= 0) return null;
+  const dollars = toUsd(a, per);
+  return defaultCurrency === 'AFN' ? round2(dollars * rates.AFN) : dollars;
 }
-const total = round2(rows.reduce((s, l) => s + (lineUsd(l) ?? 0), 0));
+const total = round2(rows.reduce((s, l) => s + (lineValue(l) ?? 0), 0));
 const showTotal = kind === 'charge' || showProfit;
 const cols = kind === 'charge' ? 9 : 9;
 const field = (i: number, f: string) => `${name}[${i}][${f}]`;
 ---
 
-<div data-lines={name} data-kind={kind} data-rates={JSON.stringify(rates)} data-cat-kinds={CATEGORY_KIND_JSON} data-next={rows.length}>
+<div data-lines={name} data-kind={kind} data-display-currency={defaultCurrency} data-rates={JSON.stringify(rates)} data-cat-kinds={CATEGORY_KIND_JSON} data-next={rows.length}>
   <div style="overflow-x:auto">
     <table class="o-lines">
       <thead>
@@ -72,14 +77,14 @@ const field = (i: number, f: string) => `${name}[${i}][${f}]`;
           <th>Amount</th>
           <th>Currency</th>
           <th title="How many of this currency make one US dollar">Per 1 USD</th>
-          <th class="num">In US $</th>
+          <th class="num">{defaultCurrency ? `In ${defaultCurrency}` : 'In US $'}</th>
           <th aria-label="Remove"></th>
         </tr>
       </thead>
       <tbody>
         {
           rows.map((l, i) => {
-            const u = lineUsd(l);
+            const u = lineValue(l);
             const newSelected = l.payee_id === '__new' || (!!l.new_payee && !known.has(l.payee_id));
             return (
               <tr data-row data-per={l.per} data-blank={i === blankIndex ? '' : undefined}>
@@ -143,7 +148,7 @@ const field = (i: number, f: string) => `${name}[${i}][${f}]`;
                 </td>
                 <td data-label="Currency">
                   <select class="w-xs" name={field(i, 'currency')} data-f="currency" aria-label="Currency">
-                    {currencies.map((c) => (
+                    {currencies.filter((c) => !defaultCurrency || c.code === defaultCurrency || c.code === l.currency).map((c) => (
                       <option value={c.code} selected={(l.currency || 'USD') === c.code}>{c.code}</option>
                     ))}
                   </select>
@@ -151,8 +156,8 @@ const field = (i: number, f: string) => `${name}[${i}][${f}]`;
                 <td data-label="Per 1 USD">
                   <input class="w-xs" name={field(i, 'per_usd')} data-f="per_usd" value={l.per_usd} inputmode="decimal" autocomplete="off" aria-label="How many make one US dollar" />
                 </td>
-                <td data-label="In US $" class="num">
-                  <span data-usd>{u === null ? '—' : usd(u)}</span>
+                <td data-label={defaultCurrency ? `In ${defaultCurrency}` : 'In US $'} class="num">
+                  <span data-usd>{u === null ? '—' : fmtMoney(u, defaultCurrency)}</span>
                 </td>
                 <td data-x>
                   <button type="button" class="remove" data-remove hidden aria-label="Remove this line" title="Remove this line">×</button>
@@ -166,8 +171,8 @@ const field = (i: number, f: string) => `${name}[${i}][${f}]`;
         showTotal && (
           <tfoot>
             <tr>
-              <td colspan={cols - 2} class="num">{kind === 'charge' ? 'Total billed' : 'Total cost'} (US $)</td>
-              <td class="num"><strong data-total>{usd(total)}</strong></td>
+              <td colspan={cols - 2} class="num">{kind === 'charge' ? 'Total billed' : 'Total cost'} ({defaultCurrency ?? 'US $'})</td>
+              <td class="num"><strong data-total>{fmtMoney(total, defaultCurrency)}</strong></td>
               <td></td>
             </tr>
           </tfoot>
@@ -221,7 +226,9 @@ const field = (i: number, f: string) => `${name}[${i}][${f}]`;
         return isFinite(n) ? n : null;
       }
       function r2(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
+      var afn = editors[0].getAttribute('data-display-currency') === 'AFN';
       function money(n) {
+        if (afn) return (n < 0 ? '−' : '') + '؋\u200e' + Math.abs(n).toLocaleString('en-US', { maximumFractionDigits: 0 });
         var s = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         return (n < 0 ? '−$' : '$') + s;
       }
@@ -259,17 +266,20 @@ const field = (i: number, f: string) => `${name}[${i}][${f}]`;
         var blank = tbody.querySelector('[data-blank]');
         var pristine = blank ? blank.cloneNode(true) : null;
 
-        function lineUsd(row) {
+        function lineValue(row) {
           var a = num(f(row, 'amount').value);
           var cur = f(row, 'currency').value;
           var per = cur === 'USD' ? 1 : num(f(row, 'per_usd').value);
-          if (a === null || !per || per <= 0) return null;
-          return r2(a / per);
+          if (a === null) return null;
+          if (afn && cur === 'AFN') return r2(a);
+          if (!per || per <= 0) return null;
+          var dollars = r2(a / per);
+          return afn ? r2(dollars * rates.AFN) : dollars;
         }
         function recalc() {
           var t = 0;
           each(tbody.rows, function (row) {
-            var u = lineUsd(row);
+            var u = lineValue(row);
             var cell = row.querySelector('[data-usd]');
             if (cell) cell.textContent = u === null ? '—' : money(u);
             if (u !== null) t += u;

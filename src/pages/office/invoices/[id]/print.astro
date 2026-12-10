@@ -24,7 +24,7 @@ import { getSettings } from '../../../../lib/office/settings';
 import { usd, fmtMoney, fmtDate, fmtNum, today } from '../../../../lib/office/money';
 import { SERVICES } from '../../../../lib/office/services';
 import { INVOICE_STATUS_LABEL } from '../../../../lib/office/invoices';
-import { getInvoice, idParam, fmtRateMoney, unitText } from '../../../../lib/office/insights';
+import { getInvoice, invoicePresentation, idParam, fmtRateMoney, unitText } from '../../../../lib/office/insights';
 import { ensurePublicToken } from '../../../../lib/office/shipments';
 import { publicShipmentUrl } from '../../../../lib/office/publicpage';
 
@@ -43,7 +43,9 @@ Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
 
 const s = inv.shipment;
 const svc = SERVICES[s.service];
-const multi = inv.byCurrency.length > 1 || (inv.byCurrency.length === 1 && inv.byCurrency[0].currency !== 'USD');
+const display = await invoicePresentation(inv);
+const multi = display.currency !== 'AFN' &&
+  (inv.byCurrency.length > 1 || (inv.byCurrency.length === 1 && inv.byCurrency[0].currency !== 'USD'));
 const route = [s.origin, s.destination].filter(Boolean).join(' → ');
 const facts: [string, string][] = [];
 if (s.awb_no) facts.push(['Airway bill', s.awb_no]);
@@ -277,7 +279,7 @@ const qr = token
           <div><span>Shipment</span><b>{s.ref}</b></div>
           <div class:list={['due', inv.fig.due <= 0 && 'zero']}>
             <span>{inv.fig.due < 0 ? 'In your favour' : 'Balance due'}</span>
-            <b>{usd(Math.abs(inv.fig.due))}</b>
+            <b>{display.due}</b>
           </div>
         </div>
       </section>
@@ -380,15 +382,15 @@ const qr = token
               )
             }
             {
-              inv.charges.map((c) => (
+              display.charges.map((c) => (
                 <tr>
                   <td>{c.description}</td>
                   <td class="num">{c.qty !== null ? fmtNum(c.qty, 3) : '—'}</td>
                   <td>{c.unit === 'fixed' ? 'fixed' : unitText(c.unit, c.qty) || '—'}</td>
                   <td class="num">{c.rate !== null ? fmtRateMoney(c.rate, c.currency) : '—'}</td>
                   <td class="num">
-                    {fmtMoney(c.amount, c.currency)}
-                    {c.currency !== 'USD' && <div class="small muted">{usd(c.usd)}</div>}
+                    {display.currency === 'AFN' ? display.amount(c.amount) : fmtMoney(c.amount, c.currency)}
+                    {display.currency !== 'AFN' && c.currency !== 'USD' && <div class="small muted">{usd(c.usd)}</div>}
                   </td>
                 </tr>
               ))
@@ -399,6 +401,9 @@ const qr = token
 
       <section class="bottom">
         <div class="notes">
+          {display.convertedRate !== null && (
+            <p class="small muted">Original foreign-currency charges shown at {fmtNum(display.convertedRate, 6)} AFN per USD.</p>
+          )}
           {
             inv.notes && (
               <>
@@ -440,11 +445,11 @@ const qr = token
                 </div>
               ))
           }
-          <div class="row total"><span>Total (USD)</span><span class="num">{usd(inv.fig.revenue)}</span></div>
-          <div class="row paid"><span>Paid to date</span><span class="num">{usd(inv.fig.received)}</span></div>
+          <div class="row total"><span>{`Total (${display.currency})`}</span><span class="num">{display.billed}</span></div>
+          <div class="row paid"><span>Paid to date</span><span class="num">{display.paid}</span></div>
           <div class:list={['row', 'due', inv.fig.due <= 0 && 'zero']}>
             <span>{inv.fig.due < 0 ? 'Credit in your favour' : 'Balance due'}</span>
-            <span class="num">{usd(Math.abs(inv.fig.due))}</span>
+            <span class="num">{display.due}</span>
           </div>
         </div>
       </section>

@@ -73,7 +73,10 @@ if (Astro.request.method === 'POST') {
 }
 
 const sp = Astro.url.searchParams;
-const accounts = await accountOptions();
+const shipmentId = idParam(posted ? posted.shipment : sp.get('shipment'));
+const selectedShipment = shipmentId ? await getShipmentBasic(shipmentId) : null;
+const requiresAfn = selectedShipment?.service === 'delhi_kabul';
+const accounts = (await accountOptions()).filter((account) => !requiresAfn || account.currency === 'AFN');
 let values: Record<string, string>;
 if (posted) values = posted;
 else {
@@ -81,11 +84,8 @@ else {
   const reload = sp.has('reload');
   const dir = dirFrom(sp.get('dir'));
   let party = idParam(sp.get('party'));
-  const shipment = idParam(sp.get('shipment'));
-  if (!reload && !party && shipment && dir === 'in') {
-    const s = await getShipmentBasic(shipment);
-    if (s?.client_id) party = s.client_id;
-  }
+  const shipment = shipmentId;
+  if (!reload && !party && dir === 'in' && selectedShipment?.client_id) party = selectedShipment.client_id;
   let accountId = idParam(sp.get('account')) ?? (await lastUsedAccount(user.id, 'payment', dir));
   if (!accounts.some((a) => a.id === accountId)) accountId = accounts.length === 1 ? accounts[0].id : null;
   const acc = accounts.find((a) => a.id === accountId) ?? null;
@@ -130,6 +130,9 @@ const listHref = `/office/payments?dir=${dir}`;
     ]}
   />
   <Flash error={error} />
+  {requiresAfn && accounts.length === 0 && (
+    <p class="o-flash err">Add an active AFN account in Accounts to record a payment for this shipment.</p>
+  )}
   <PaymentForm
     mode="new"
     reloadAction="/office/payments/new"

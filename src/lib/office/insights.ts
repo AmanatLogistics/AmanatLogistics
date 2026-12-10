@@ -17,7 +17,7 @@
  *  - SQL always uses bound parameters; ORDER BY comes from fixed text only.
  */
 import { q, one, tx } from './db';
-import { round2, fmtDate, fmtMoney, usd } from './money';
+import { round2, fmtDate, fmtMoney, rateMap, usd } from './money';
 import {
   shipmentFigures,
   partyBalances,
@@ -473,6 +473,42 @@ export interface InvoiceDetail {
   status: InvoiceStatus;
   days_overdue: number | null;
   payments: { id: number; pay_date: string; amount: number; currency: string; usd: number; method: string; reference: string | null; account_name: string | null }[];
+}
+
+/** Keep the ledger in USD while presenting Delhi → Kabul invoices in AFN. */
+export async function invoicePresentation(invoice: InvoiceDetail) {
+  const { charges, fig } = invoice;
+  if (invoice.shipment.service !== 'delhi_kabul') {
+    return { currency: 'USD', charges, money: usd, amount: usd, billed: usd(fig.revenue), paid: usd(fig.received), due: usd(Math.abs(fig.due)), convertedRate: null };
+  }
+
+  const hasForeignCharges = charges.some((line) => line.currency !== 'AFN');
+  const settingsRate = charges.length === 0 || hasForeignCharges
+    ? (await rateMap()).AFN
+    : charges[0].per_usd;
+  const afnCharges = charges.map((line) => line.currency === 'AFN' ? line : {
+    ...line,
+    currency: 'AFN',
+    rate: line.rate === null ? null : line.rate / line.per_usd * settingsRate,
+    amount: round2(line.usd * settingsRate),
+  });
+  const total = round2(afnCharges.reduce((sum, line) => sum + line.amount, 0));
+  // Use the invoice's effective exchange rate for payments and balances so
+  // the amounts reconcile to the same paid status as the office ledger.
+  const effectiveRate = fig.revenue && total / fig.revenue > 0 ? total / fig.revenue : settingsRate;
+  const amount = (value: number) => `${value.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })} AFN`;
+  const money = (value: number) => amount(value * effectiveRate);
+  const paid = round2(fig.received * effectiveRate);
+  return {
+    currency: 'AFN',
+    charges: afnCharges,
+    money,
+    amount,
+    billed: amount(total),
+    paid: amount(paid),
+    due: amount(Math.abs(round2(total - paid))),
+    convertedRate: hasForeignCharges ? settingsRate : null,
+  };
 }
 
 export async function getInvoice(id: number, todayStr: string): Promise<InvoiceDetail | null> {

@@ -636,15 +636,15 @@ const LINE_KEYS: (keyof LineForm)[] = [
   'description', 'qty', 'unit', 'rate', 'amount', 'currency', 'per_usd', 'category', 'payee_id', 'new_payee', 'new_payee_kind', 'per',
 ];
 
-export function blankLine(kind: 'charge' | 'cost', rates: Record<string, number>): LineForm {
+export function blankLine(kind: 'charge' | 'cost', rates: Record<string, number>, currency = 'USD'): LineForm {
   return {
     description: '',
     qty: '',
     unit: kind === 'charge' ? 'fixed' : '',
     rate: '',
     amount: '',
-    currency: 'USD',
-    per_usd: String(rates.USD ?? 1),
+    currency,
+    per_usd: String(rates[currency] ?? ''),
     category: kind === 'cost' ? 'other' : '',
     payee_id: '',
     new_payee: '',
@@ -680,16 +680,17 @@ export function newForm(service: ServiceKey, todayStr: string, clientId: number 
     consignee_address: '',
     version: '',
   };
+  const currency = service === 'delhi_kabul' ? 'AFN' : 'USD';
   const qtyFor = (per: string) => (per === 'fixed' ? '1' : '');
   const charges = def.chargeTemplate.map((t) => ({
-    ...blankLine('charge', rates),
+    ...blankLine('charge', rates, currency),
     description: t.description,
     unit: t.per,
     qty: qtyFor(t.per),
     per: t.per === 'fixed' ? '' : t.per,
   }));
   const costs = def.costTemplate.map((t) => ({
-    ...blankLine('cost', rates),
+    ...blankLine('cost', rates, currency),
     category: t.category,
     description: t.description,
     qty: qtyFor(t.per),
@@ -859,7 +860,7 @@ export const MAX_ITEMS = 60;
  * Check everything typed. Never throws for bad input — every problem becomes a
  * plain-English line in `errors`, numbered by line so it can be found.
  */
-export async function checkForm(state: FormState, rates: Record<string, number>, opts: { currentClientId?: number | null } = {}): Promise<Checked> {
+export async function checkForm(state: FormState, rates: Record<string, number>, opts: { currentClientId?: number | null; legacy?: { charges: ChargeLine[]; costs: CostLine[] } } = {}): Promise<Checked> {
   const { form } = state;
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -1001,6 +1002,18 @@ export async function checkForm(state: FormState, rates: Record<string, number>,
 
       if (errors.length !== before || amount === null || per_usd === null) return;
       amount = round2(amount);
+      if (service === 'delhi_kabul' && currency !== 'AFN') {
+        const legacy = kind === 'charge' ? opts.legacy?.charges : opts.legacy?.costs;
+        const match = legacy?.findIndex((line) =>
+          line.currency === currency && line.amount === amount && line.per_usd === per_usd &&
+          line.qty === qtyUsed && line.rate === rate,
+        ) ?? -1;
+        if (!legacy || match < 0) {
+          errors.push(`${named}: enter new or changed Delhi → Kabul amounts in AFN.`);
+          return;
+        }
+        legacy.splice(match, 1);
+      }
       out.push({
         description,
         qty: qtyUsed,
@@ -1312,11 +1325,14 @@ export async function saveShipment(d: ParsedShipment, userId: number, existingId
 export async function submitShipment(
   fd: FormData,
   userId: number,
-  existing?: { id: number; client_id: number | null },
+  existing?: { id: number; client_id: number | null; legacy?: { charges: ChargeLine[]; costs: CostLine[] } },
 ): Promise<{ ok: true; id: number; message: string } | { ok: false; errors: string[]; state: FormState }> {
   const state = readForm(fd);
   const rates = await rateMap();
-  const checked = await checkForm(state, rates, { currentClientId: existing?.client_id ?? null });
+  const checked = await checkForm(state, rates, {
+    currentClientId: existing?.client_id ?? null,
+    legacy: existing?.legacy && { charges: [...existing.legacy.charges], costs: [...existing.legacy.costs] },
+  });
   if (!checked.data) return { ok: false, errors: checked.errors, state };
   try {
     const r = await saveShipment(checked.data, userId, existing?.id);

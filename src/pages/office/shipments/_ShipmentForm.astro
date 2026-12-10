@@ -8,7 +8,7 @@
  */
 import LineItems from '../../../components/office/LineItems.astro';
 import type { Currency } from '../../../lib/office/money';
-import { round2, toUsd, usd } from '../../../lib/office/money';
+import { fmtMoney, round2, toUsd } from '../../../lib/office/money';
 import { parseNum } from '../../../lib/office/form';
 import { SERVICES, SERVICE_KEYS, SHIPMENT_STATUS } from '../../../lib/office/services';
 import { isServiceKey, type FormState, type LineForm, type PartyOption, type PayeeGroup } from '../../../lib/office/shipments';
@@ -32,8 +32,9 @@ const { form, charges, costs } = state;
 const items = state.items.length ? state.items : [{ description: '', pieces: '', kg: '' }];
 const service = isServiceKey(form.service) ? form.service : 'other';
 const def = SERVICES[service];
+const defaultCurrency = service === 'delhi_kabul' ? 'AFN' : undefined;
 
-const lineUsd = (l: LineForm): number => {
+const lineValue = (l: LineForm): number => {
   let a = parseNum(l.amount);
   if (a === null) {
     const qn = parseNum(l.qty);
@@ -42,10 +43,14 @@ const lineUsd = (l: LineForm): number => {
   }
   const cur = (l.currency || 'USD').toUpperCase();
   const per = cur === 'USD' ? 1 : (parseNum(l.per_usd) ?? rates[cur] ?? 0);
-  return a === null || !(per > 0) ? 0 : toUsd(a, per);
+  if (a === null) return 0;
+  if (defaultCurrency === 'AFN' && cur === 'AFN') return round2(a);
+  if (!(per > 0)) return 0;
+  const dollars = toUsd(a, per);
+  return defaultCurrency === 'AFN' ? round2(dollars * rates.AFN) : dollars;
 };
-const billed = round2(charges.reduce((s, l) => s + lineUsd(l), 0));
-const cost = round2(costs.reduce((s, l) => s + lineUsd(l), 0));
+const billed = round2(charges.reduce((s, l) => s + lineValue(l), 0));
+const cost = round2(costs.reduce((s, l) => s + lineValue(l), 0));
 const profit = round2(billed - cost);
 const newClientOpen = form.client_id === '__new' || form.new_client !== '' || (clients.length === 0 && !form.client_id);
 const isUps = service === 'ups';
@@ -242,7 +247,7 @@ const isUps = service === 'ups';
       These lines are the client's invoice. Lines counted per kg or per CBM take their quantity from the weight or CBM above.
       A discount is a line with a minus amount and the word "Discount" in it.
     </p>
-    <LineItems name="charge" kind="charge" lines={charges} currencies={currencies} rates={rates} />
+    <LineItems name="charge" kind="charge" lines={charges} currencies={currencies} rates={rates} defaultCurrency={defaultCurrency} />
   </div>
 
   <div class="o-card">
@@ -251,22 +256,22 @@ const isUps = service === 'ups';
       One line for each partner we owe for this shipment — truck owner, documents agent, airline, Kabul or China agent.
       Choosing who it is <strong>paid to</strong> puts it on their balance, so you can see what we owe them. Lines with no amount are left out when you save.
     </p>
-    <LineItems name="cost" kind="cost" lines={costs} currencies={currencies} rates={rates} payees={payees} showProfit={admin} />
+    <LineItems name="cost" kind="cost" lines={costs} currencies={currencies} rates={rates} defaultCurrency={defaultCurrency} payees={payees} showProfit={admin} />
   </div>
 
   <div class="o-card">
     <div class="o-stats" style="margin-bottom:12px">
       <div class="o-stat">
         <div class="label">Billed to the client</div>
-        <div class="value" data-sum="charge">{usd(billed)}</div>
-        <div class="sub">All charge lines, in US dollars</div>
+        <div class="value" data-sum="charge">{fmtMoney(billed, defaultCurrency)}</div>
+        <div class="sub">All charge lines, in {defaultCurrency ?? 'US dollars'}</div>
       </div>
       {
         admin && (
           <div class="o-stat">
             <div class="label">Cost to us</div>
-            <div class="value" data-sum="cost">{usd(cost)}</div>
-            <div class="sub">All cost lines, in US dollars</div>
+            <div class="value" data-sum="cost">{fmtMoney(cost, defaultCurrency)}</div>
+            <div class="sub">All cost lines, in {defaultCurrency ?? 'US dollars'}</div>
           </div>
         )
       }
@@ -274,7 +279,7 @@ const isUps = service === 'ups';
         admin && (
           <div class="o-stat">
             <div class="label">Profit</div>
-            <div class:list={['value', profit > 0 && 'pos', profit < 0 && 'neg']} data-sum="profit">{usd(profit)}</div>
+            <div class:list={['value', profit > 0 && 'pos', profit < 0 && 'neg']} data-sum="profit">{fmtMoney(profit, defaultCurrency)}</div>
             <div class="sub">Billed minus cost</div>
           </div>
         )
