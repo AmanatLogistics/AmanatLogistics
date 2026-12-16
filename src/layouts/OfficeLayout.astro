@@ -39,6 +39,7 @@ const NAV: { group: string; adminOnly?: boolean; items: Item[] }[] = [
   {
     group: 'Money',
     items: [
+      { id: 'cash-book', label: 'Daily cash book', href: '/office/cash-book' },
       { id: 'payments-in', label: 'Payments received', href: '/office/payments?dir=in' },
       { id: 'payments-out', label: 'Payments made', href: '/office/payments?dir=out' },
       { id: 'expenses', label: 'Office expenses', href: '/office/expenses' },

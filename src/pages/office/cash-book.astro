@@ -1,0 +1,97 @@
+---
+import OfficeLayout from '../../layouts/OfficeLayout.astro';
+import PageHead from '../../components/office/PageHead.astro';
+import Flash from '../../components/office/Flash.astro';
+import { guard } from '../../lib/office/auth';
+import { addDays, cashBookHref, dailyCashBook, dateParam, fmtAmount, idParam, listAccounts } from '../../lib/office/entries';
+import { fmtDate, today } from '../../lib/office/money';
+
+export const prerender = false;
+const user = await guard(Astro);
+if (user instanceof Response) return user;
+
+const params = Astro.url.searchParams;
+const date = dateParam(params.get('date')) ?? today();
+const accounts = await listAccounts();
+const accountId = idParam(params.get('account'));
+const selected = accounts.find((account) => account.id === accountId);
+const book = await dailyCashBook(date, selected?.id ?? null);
+const activeCount = accounts.filter((account) => account.active).length;
+
+function entryHref(path: string, fields: Record<string, string>, accountField = 'account') {
+  const query = new URLSearchParams({ ...fields, cash_book: selected ? String(selected.id) : 'all' });
+  if (selected?.active) query.set(accountField, String(selected.id));
+  return `${path}?${query}`;
+}
+---
+
+<OfficeLayout title="Daily cash book" user={user} active="cash-book">
+  <PageHead title="Daily cash book" crumbs={[{ label: 'Office', href: '/office' }]}>
+    {activeCount > 0 && (
+      <>
+        <a class="o-btn primary" href={entryHref('/office/payments/new', { dir: 'in', pay_date: date })}>Record cash in</a>
+        <a class="o-btn" href={entryHref('/office/payments/new', { dir: 'out', pay_date: date })}>Record cash out</a>
+        <a class="o-btn" href={entryHref('/office/expenses/new', { exp_date: date })}>Record expense</a>
+        {activeCount > 1 && <a class="o-btn" href={entryHref('/office/transfers/new', { tr_date: date }, 'from')}>Transfer</a>}
+      </>
+    )}
+  </PageHead>
+  <Flash />
+  <form method="get" class="o-filters">
+    <label class="o-field"><span>Date</span><input type="date" name="date" value={date} required /></label>
+    <label class="o-field">
+      <span>Account</span>
+      <select name="account">
+        <option value="" selected={!selected}>All accounts</option>
+        {accounts.map((account) => (
+          <option value={account.id} selected={selected?.id === account.id}>
+            {account.name} ({account.currency}){!account.active && ' · Closed'}
+          </option>
+        ))}
+      </select>
+    </label>
+    <button class="o-btn primary" type="submit">Show day</button>
+    <a class="o-btn" href={cashBookHref(addDays(date, -1), selected?.id)}>Previous day</a>
+    <a class="o-btn" href={cashBookHref(today(), selected?.id)}>Today</a>
+    <a class="o-btn" href={cashBookHref(addDays(date, 1), selected?.id)}>Next day</a>
+  </form>
+
+  <h2>{fmtDate(date)}</h2>
+  {book.length === 0 && <div class="o-card o-empty">There are no accounts yet. <a href="/office/accounts">Open Cash &amp; accounts</a></div>}
+  {book.map((account) => {
+    const money = (amount: number) => fmtAmount(amount, account.currency);
+    return (
+      <section class="o-card" style="margin-bottom:16px">
+        <div class="o-card-head">
+          <h2>{account.name} <span class="small muted">{account.currency}{!account.active && ' · Closed'}</span></h2>
+          <a href={`/office/accounts/${account.id}`}>Account ledger</a>
+        </div>
+        <div class="o-table-wrap">
+          <table class="o-table">
+            <thead><tr><th>Entry</th><th class="num">Cash in</th><th class="num">Cash out</th><th class="num">Balance</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Opening balance</th><td></td><td></td><td class="num">{money(account.opening)}</td></tr>
+              {account.lines.length === 0 && <tr><td colspan="4" class="o-empty">No movements on this date.</td></tr>}
+              {account.lines.map((line) => (
+                <tr>
+                  <td>
+                    <a href={line.href}>{line.title}</a>
+                    {(line.detail || line.reference || line.shipment_ref) && (
+                      <div class="small muted">{[line.detail, line.reference, line.shipment_ref].filter(Boolean).join(' · ')}</div>
+                    )}
+                  </td>
+                  <td class="num">{line.money_in ? money(line.money_in) : ''}</td>
+                  <td class="num">{line.money_out ? money(line.money_out) : ''}</td>
+                  <td class="num">{money(line.balance)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr><th scope="row">Day totals / closing balance</th><td class="num">{money(account.totalIn)}</td><td class="num">{money(account.totalOut)}</td><td class="num">{money(account.closing)}</td></tr>
+            </tfoot>
+          </table>
+        </div>
+      </section>
+    );
+  })}
+</OfficeLayout>

@@ -24,6 +24,7 @@ interface Props {
   /** where the GET reload goes (this page's path) */
   reloadAction: string;
   cancelHref: string;
+  cashBook?: string;
   values: Record<string, string>;
   parties: PartyOption[];
   accounts: AccountOption[];
@@ -31,7 +32,7 @@ interface Props {
   rates: Record<string, number>;
   panel: Awaited<ReturnType<typeof paymentPanel>>;
 }
-const { mode, reloadAction, cancelHref, values: v, parties, accounts, shipments, rates, panel } = Astro.props;
+const { mode, reloadAction, cancelHref, cashBook, values: v, parties, accounts, shipments, rates, panel } = Astro.props;
 const dir = v.dir === 'out' ? 'out' : 'in';
 const groups = groupParties(parties, dir);
 const acc = accounts.find((a) => String(a.id) === v.account) ?? null;
@@ -46,6 +47,7 @@ const who = dir === 'in' ? 'who paid us' : 'who we paid';
     {/* Pressing Enter submits with the form's FIRST submit button; make that "save", not the GET reload below. */}
     <button type="submit" tabindex="-1" aria-hidden="true" disabled={accounts.length === 0} style="position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden">Save</button>
     <input type="hidden" name="from_shipment" value={v.from_shipment} />
+    {cashBook && <input type="hidden" name="cash_book" value={cashBook} />}
 
     <div class="o-row">
       <label class="o-field">
