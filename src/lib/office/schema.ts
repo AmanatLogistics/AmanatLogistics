@@ -284,4 +284,27 @@ ALTER TABLE office_shipments ADD CONSTRAINT office_shipments_service_check
   CHECK (service IN ('ups','china','tashkent','kabul_air','delhi_kabul','other'));
 `,
   },
+  {
+    id: 5,
+    sql: `
+CREATE TABLE office_cash_book_accounts (
+  id SERIAL PRIMARY KEY,
+  owner_id INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  currency TEXT NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
+  opening_balance NUMERIC(14,2) NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX office_cash_book_account_name ON office_cash_book_accounts (owner_id, lower(name), currency);
+
+CREATE TABLE office_cash_book_entries (
+  id SERIAL PRIMARY KEY,
+  account_id INTEGER NOT NULL REFERENCES office_cash_book_accounts(id) ON DELETE RESTRICT,
+  entry_date DATE NOT NULL,
+  direction TEXT NOT NULL CHECK (direction IN ('in', 'out')),
+  amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+  description TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX office_cash_book_entries_day ON office_cash_book_entries (account_id, entry_date, id);
+`,
+  },
 ];

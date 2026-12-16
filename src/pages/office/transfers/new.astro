@@ -13,14 +13,12 @@ import { tx } from '../../../lib/office/db';
 import { logActivity } from '../../../lib/office/activity';
 import { withMsg } from '../../../lib/office/form';
 import { rateMap, today } from '../../../lib/office/money';
-import { TRANSFER_FIELDS, formValues, readTransferForm, insertTransfer, transferSummary, moneyWithUsd, accountOptions, accountLabel, rateInput, idParam, dateParam, cashBookBack } from '../../../lib/office/entries';
+import { TRANSFER_FIELDS, formValues, readTransferForm, insertTransfer, transferSummary, moneyWithUsd, accountOptions, accountLabel, rateInput, idParam } from '../../../lib/office/entries';
 
 export const prerender = false;
 const user = await guard(Astro);
 if (user instanceof Response) return user;
 
-const sp = Astro.url.searchParams;
-const cashBook = sp.get('cash_book');
 let error: string | null = null;
 let posted: Record<string, string> | null = null;
 if (Astro.request.method === 'POST') {
@@ -38,13 +36,14 @@ if (Astro.request.method === 'POST') {
         return tid;
       });
       return Astro.redirect(
-        withMsg(cashBookBack(cashBook, v.tr_date, [v.from_account, v.to_account]) ?? `/office/transfers/${id}`, `Transfer of ${moneyWithUsd(v.amount_out, v.from_currency, v.usd_out)} from ${v.from_name} to ${v.to_name} recorded.`),
+        withMsg(`/office/transfers/${id}`, `Transfer of ${moneyWithUsd(v.amount_out, v.from_currency, v.usd_out)} from ${v.from_name} to ${v.to_name} recorded.`),
         303,
       );
     }
   }
 }
 
+const sp = Astro.url.searchParams;
 const [accounts, rates] = await Promise.all([accountOptions(), rateMap()]);
 const pick = (n: string | null) => {
   const i = idParam(n);
@@ -56,7 +55,7 @@ else {
   const fa = pick(sp.get('from'));
   const ta = pick(sp.get('to'));
   values = {
-    tr_date: dateParam(sp.get('tr_date')) ?? today(),
+    tr_date: today(),
     from_account: fa ? String(fa.id) : '',
     to_account: ta ? String(ta.id) : '',
     amount_out: '',
@@ -152,7 +151,7 @@ const same = !!fromAcc && !!toAcc && fromAcc.currency === toAcc.currency;
         </label>
         <div class="o-actions">
           <button type="submit" class="o-btn primary">Record transfer</button>
-          <a class="o-btn ghost" href={cashBookBack(cashBook, dateParam(values.tr_date) ?? today()) ?? "/office/transfers"}>Cancel</a>
+          <a class="o-btn ghost" href="/office/transfers">Cancel</a>
         </div>
       </form>
     )

@@ -38,15 +38,12 @@ import {
   dirFrom,
   idParam,
   dateParam,
-  cashBookBack,
 } from '../../../lib/office/entries';
 
 export const prerender = false;
 const user = await guard(Astro);
 if (user instanceof Response) return user;
 
-const sp = Astro.url.searchParams;
-let cashBook = sp.get('cash_book');
 let error: string | null = null;
 let posted: Record<string, string> | null = null;
 if (Astro.request.method === 'POST') {
@@ -54,7 +51,6 @@ if (Astro.request.method === 'POST') {
   else {
     const fd = await Astro.request.formData();
     posted = formValues(fd, PAYMENT_FIELDS);
-    cashBook = cashBook ?? (typeof fd.get('cash_book') === 'string' ? String(fd.get('cash_book')) : null);
     const r = await readPaymentForm(fd);
     if (!r.ok) error = r.error;
     else {
@@ -71,11 +67,12 @@ if (Astro.request.method === 'POST') {
       });
       const back = idParam(fd.get('from_shipment'));
       const msg = `Payment of ${moneyWithUsd(v.amount, v.currency, v.usd)} ${v.direction === 'in' ? 'from' : 'to'} ${v.party_name} recorded.`;
-      return Astro.redirect(withMsg(cashBookBack(cashBook, v.pay_date, [v.account_id]) ?? (back ? `/office/shipments/${back}` : `/office/payments/${id}`), msg), 303);
+      return Astro.redirect(withMsg(back ? `/office/shipments/${back}` : `/office/payments/${id}`, msg), 303);
     }
   }
 }
 
+const sp = Astro.url.searchParams;
 const shipmentId = idParam(posted ? posted.shipment : sp.get('shipment'));
 const selectedShipment = shipmentId ? await getShipmentBasic(shipmentId) : null;
 const requiresAfn = selectedShipment?.service === 'delhi_kabul';
@@ -121,7 +118,6 @@ const [parties, shipments, panel, rates] = await Promise.all([
 const fromShipment = idParam(values.from_shipment);
 const backShip = fromShipment ? await getShipmentBasic(fromShipment) : null;
 const listHref = `/office/payments?dir=${dir}`;
-const cashBookHref = cashBookBack(cashBook, dateParam(values.pay_date) ?? today());
 ---
 
 <OfficeLayout title={dir === 'in' ? 'Record money received' : 'Record a payment made'} user={user} active={dir === 'out' ? 'payments-out' : 'payments-in'}>
@@ -140,8 +136,7 @@ const cashBookHref = cashBookBack(cashBook, dateParam(values.pay_date) ?? today(
   <PaymentForm
     mode="new"
     reloadAction="/office/payments/new"
-    cancelHref={cashBookHref ?? (backShip ? `/office/shipments/${backShip.id}` : listHref)}
-    cashBook={cashBook ?? undefined}
+    cancelHref={backShip ? `/office/shipments/${backShip.id}` : listHref}
     values={values}
     parties={parties}
     accounts={accounts}

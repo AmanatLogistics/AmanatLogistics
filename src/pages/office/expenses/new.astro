@@ -24,16 +24,12 @@ import {
   methodForAccountType,
   rateInput,
   idParam,
-  dateParam,
-  cashBookBack,
 } from '../../../lib/office/entries';
 
 export const prerender = false;
 const user = await guard(Astro);
 if (user instanceof Response) return user;
 
-const sp = Astro.url.searchParams;
-const cashBook = sp.get('cash_book');
 let error: string | null = null;
 let posted: Record<string, string> | null = null;
 if (Astro.request.method === 'POST') {
@@ -51,11 +47,12 @@ if (Astro.request.method === 'POST') {
         return eid;
       });
       const msg = `Expense of ${moneyWithUsd(v.amount, v.currency, v.usd)} for ${expenseCategoryLabel(v.category).toLowerCase()} recorded.`;
-      return Astro.redirect(withMsg(cashBookBack(cashBook, v.exp_date, [v.account_id]) ?? `/office/expenses/${id}`, msg), 303);
+      return Astro.redirect(withMsg(`/office/expenses/${id}`, msg), 303);
     }
   }
 }
 
+const sp = Astro.url.searchParams;
 const accounts = await accountOptions();
 let values: Record<string, string>;
 if (posted) values = posted;
@@ -65,7 +62,7 @@ else {
   const acc = accounts.find((a) => a.id === accountId) ?? null;
   const cat = sp.get('category');
   values = {
-    exp_date: dateParam(sp.get('exp_date')) ?? today(),
+    exp_date: today(),
     category: cat && cat in EXPENSE_CATEGORIES ? cat : '',
     description: '',
     payee: '',
@@ -86,5 +83,5 @@ const [parties, rates] = await Promise.all([partyOptions({ includeId: idParam(va
     crumbs={[{ label: 'Office', href: '/office' }, { label: 'Office expenses', href: '/office/expenses' }]}
   />
   <Flash error={error} />
-  <ExpenseForm mode="new" cancelHref={cashBookBack(cashBook, dateParam(values.exp_date) ?? today()) ?? "/office/expenses"} values={values} parties={parties} accounts={accounts} rates={rates} />
+  <ExpenseForm mode="new" cancelHref="/office/expenses" values={values} parties={parties} accounts={accounts} rates={rates} />
 </OfficeLayout>

@@ -2,96 +2,181 @@
 import OfficeLayout from '../../layouts/OfficeLayout.astro';
 import PageHead from '../../components/office/PageHead.astro';
 import Flash from '../../components/office/Flash.astro';
-import { guard } from '../../lib/office/auth';
-import { addDays, cashBookHref, dailyCashBook, dateParam, fmtAmount, idParam, listAccounts } from '../../lib/office/entries';
-import { fmtDate, today } from '../../lib/office/money';
+import { guard, sameOrigin } from '../../lib/office/auth';
+import { cashBookAccounts, cashBookEntry, createCashBookAccount, dailyCashBook, saveCashBookEntry } from '../../lib/office/cash-book';
+import { addDays, dateParam, idParam } from '../../lib/office/entries';
+import { oneOf, str, withMsg } from '../../lib/office/form';
+import { fmtDate, fmtNum, today } from '../../lib/office/money';
 
 export const prerender = false;
 const user = await guard(Astro);
 if (user instanceof Response) return user;
 
 const params = Astro.url.searchParams;
-const date = dateParam(params.get('date')) ?? today();
-const accounts = await listAccounts();
+const minDate = '1900-01-01';
+const maxDate = '9999-12-31';
+const validDate = (value: string | null) => {
+  const date = dateParam(value);
+  return date && date >= minDate && date <= maxDate ? date : null;
+};
+const date = validDate(params.get('date')) ?? today();
 const accountId = idParam(params.get('account'));
-const selected = accounts.find((account) => account.id === accountId);
-const book = await dailyCashBook(date, selected?.id ?? null);
-const activeCount = accounts.filter((account) => account.active).length;
+const editId = idParam(params.get('edit'));
+const bookHref = (day: string, account: number | null = accountId, edit: number | null = null) => {
+  const query = new URLSearchParams({ date: day });
+  if (account) query.set('account', String(account));
+  if (edit) query.set('edit', String(edit));
+  return `/office/cash-book?${query}`;
+};
+const validAmount = (value: string) => /^-?\d{1,12}(\.\d{1,2})?$/.test(value);
 
-function entryHref(path: string, fields: Record<string, string>, accountField = 'account') {
-  const query = new URLSearchParams({ ...fields, cash_book: selected ? String(selected.id) : 'all' });
-  if (selected?.active) query.set(accountField, String(selected.id));
-  return `${path}?${query}`;
+let error: string | null = null;
+let posted: FormData | null = null;
+
+if (Astro.request.method === 'POST') {
+  if (!sameOrigin(Astro.request)) error = 'The form could not be submitted. Reload the page and try again.';
+  else {
+    posted = await Astro.request.formData();
+    const action = str(posted, 'action');
+    if (action === 'create-account') {
+      const name = str(posted, 'name', 100);
+      const currency = str(posted, 'currency', 3)?.toUpperCase();
+      const opening = str(posted, 'opening', 32) ?? '0';
+      if (!name || !currency || !/^[A-Z]{3}$/.test(currency) || !validAmount(opening)) {
+        error = 'Enter an account name, a three-letter currency code, and a valid opening balance.';
+      } else {
+        const account = await createCashBookAccount(user.id, name, currency, Number(opening));
+        if (account) return Astro.redirect(withMsg(bookHref(date, account.id), 'Cash book account added.'), 303);
+        error = 'You already have a cash book account with that name and currency.';
+      }
+    } else if (action === 'save-entry') {
+      const entryDate = validDate(str(posted, 'entry_date', 10));
+      const account = idParam(posted.get('account_id'));
+      const direction = oneOf(posted, 'direction', ['in', 'out'] as const);
+      const amount = str(posted, 'amount', 32) ?? '';
+      const description = str(posted, 'description', 250) ?? '';
+      if (!entryDate || !account || !direction || !validAmount(amount) || Number(amount) <= 0) {
+        error = 'Choose an account, date and direction, and enter an amount greater than zero with up to two decimal places.';
+      } else {
+        const entry = await saveCashBookEntry(user.id, {
+          account_id: account, entry_date: entryDate, direction, amount: Number(amount), description,
+        }, editId);
+        if (entry) {
+          const destination = accountId ? account : null;
+          return Astro.redirect(withMsg(bookHref(entryDate, destination), editId ? 'Entry updated.' : 'Entry recorded.'), 303);
+        }
+        error = 'That cash book account or entry could not be found.';
+      }
+    }
+  }
 }
+
+const [accounts, edit] = await Promise.all([
+  cashBookAccounts(user.id),
+  editId ? cashBookEntry(user.id, editId) : null,
+]);
+if (editId && !edit) return new Response('Cash book entry not found.', { status: 404 });
+const selected = accounts.find((account) => account.id === accountId);
+const book = await dailyCashBook(user.id, date, selected?.id ?? null);
+const entryForm = posted?.get('action') === 'save-entry' ? posted : null;
+const accountForm = posted?.get('action') === 'create-account' ? posted : null;
+const inputAccount = idParam(entryForm?.get('account_id')) ?? edit?.account_id ?? selected?.id ?? (accounts.length === 1 ? accounts[0].id : null);
+const inputDate = (entryForm && str(entryForm, 'entry_date', 10)) ?? edit?.entry_date ?? date;
+const inputDirection = entryForm?.get('direction') ?? edit?.direction ?? 'in';
 ---
 
 <OfficeLayout title="Daily cash book" user={user} active="cash-book">
-  <PageHead title="Daily cash book" crumbs={[{ label: 'Office', href: '/office' }]}>
-    {activeCount > 0 && (
-      <>
-        <a class="o-btn primary" href={entryHref('/office/payments/new', { dir: 'in', pay_date: date })}>Record cash in</a>
-        <a class="o-btn" href={entryHref('/office/payments/new', { dir: 'out', pay_date: date })}>Record cash out</a>
-        <a class="o-btn" href={entryHref('/office/expenses/new', { exp_date: date })}>Record expense</a>
-        {activeCount > 1 && <a class="o-btn" href={entryHref('/office/transfers/new', { tr_date: date }, 'from')}>Transfer</a>}
-      </>
-    )}
-  </PageHead>
-  <Flash />
-  <form method="get" class="o-filters">
-    <label class="o-field"><span>Date</span><input type="date" name="date" value={date} required /></label>
-    <label class="o-field">
-      <span>Account</span>
-      <select name="account">
-        <option value="" selected={!selected}>All accounts</option>
-        {accounts.map((account) => (
-          <option value={account.id} selected={selected?.id === account.id}>
-            {account.name} ({account.currency}){!account.active && ' · Closed'}
-          </option>
-        ))}
-      </select>
-    </label>
-    <button class="o-btn primary" type="submit">Show day</button>
-    <a class="o-btn" href={cashBookHref(addDays(date, -1), selected?.id)}>Previous day</a>
-    <a class="o-btn" href={cashBookHref(today(), selected?.id)}>Today</a>
-    <a class="o-btn" href={cashBookHref(addDays(date, 1), selected?.id)}>Next day</a>
-  </form>
+  <PageHead title="Daily cash book" sub="Your personal record of cash in and cash out." crumbs={[{ label: 'Office', href: '/office' }]} />
+  <Flash error={error} />
 
-  <h2>{fmtDate(date)}</h2>
-  {book.length === 0 && <div class="o-card o-empty">There are no accounts yet. <a href="/office/accounts">Open Cash &amp; accounts</a></div>}
-  {book.map((account) => {
-    const money = (amount: number) => fmtAmount(amount, account.currency);
-    return (
-      <section class="o-card" style="margin-bottom:16px">
+  <details class="o-card" open={accounts.length === 0 || !!accountForm} style="margin-bottom:16px">
+    <summary>Add cash book account</summary>
+    <form method="post" class="o-form" style="margin-top:12px">
+      <input type="hidden" name="action" value="create-account" />
+      <div class="o-row">
+        <label class="o-field"><span>Account name</span><input name="name" maxlength="100" value={accountForm ? str(accountForm, 'name', 100) : ''} required /></label>
+        <label class="o-field">
+          <span>Currency code</span>
+          <input name="currency" maxlength="3" pattern="[A-Za-z]{3}" list="cash-currencies" value={accountForm ? str(accountForm, 'currency', 3) : 'AFN'} required />
+          <datalist id="cash-currencies"><option value="AFN"></option><option value="USD"></option></datalist>
+        </label>
+        <label class="o-field"><span>Opening balance</span><input type="number" name="opening" step="0.01" value={accountForm ? str(accountForm, 'opening', 32) : '0'} /></label>
+      </div>
+      <div><button class="o-btn" type="submit">Add account</button></div>
+    </form>
+  </details>
+
+  {accounts.length > 0 && (
+    <>
+      <form method="post" class="o-card o-form" id="entry-form" style="margin-bottom:16px">
+        <input type="hidden" name="action" value="save-entry" />
         <div class="o-card-head">
-          <h2>{account.name} <span class="small muted">{account.currency}{!account.active && ' · Closed'}</span></h2>
-          <a href={`/office/accounts/${account.id}`}>Account ledger</a>
+          <h2>{edit ? 'Edit cash entry' : 'Record cash entry'}</h2>
+          {edit && <a href={bookHref(date)}>Cancel edit</a>}
         </div>
-        <div class="o-table-wrap">
-          <table class="o-table">
-            <thead><tr><th>Entry</th><th class="num">Cash in</th><th class="num">Cash out</th><th class="num">Balance</th></tr></thead>
-            <tbody>
-              <tr><th scope="row">Opening balance</th><td></td><td></td><td class="num">{money(account.opening)}</td></tr>
-              {account.lines.length === 0 && <tr><td colspan="4" class="o-empty">No movements on this date.</td></tr>}
-              {account.lines.map((line) => (
-                <tr>
-                  <td>
-                    <a href={line.href}>{line.title}</a>
-                    {(line.detail || line.reference || line.shipment_ref) && (
-                      <div class="small muted">{[line.detail, line.reference, line.shipment_ref].filter(Boolean).join(' · ')}</div>
-                    )}
-                  </td>
-                  <td class="num">{line.money_in ? money(line.money_in) : ''}</td>
-                  <td class="num">{line.money_out ? money(line.money_out) : ''}</td>
-                  <td class="num">{money(line.balance)}</td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr><th scope="row">Day totals / closing balance</th><td class="num">{money(account.totalIn)}</td><td class="num">{money(account.totalOut)}</td><td class="num">{money(account.closing)}</td></tr>
-            </tfoot>
-          </table>
+        <div class="o-row">
+          <label class="o-field"><span>Entry date</span><input type="date" name="entry_date" min={minDate} max={maxDate} value={inputDate} required /></label>
+          <label class="o-field">
+            <span>Cash book account</span>
+            <select name="account_id" required>
+              <option value="" selected={!inputAccount}>Choose account</option>
+              {accounts.map((account) => <option value={account.id} selected={inputAccount === account.id}>{account.name} ({account.currency})</option>)}
+            </select>
+          </label>
+          <label class="o-field">
+            <span>Direction</span>
+            <select name="direction"><option value="in" selected={inputDirection === 'in'}>Cash in</option><option value="out" selected={inputDirection === 'out'}>Cash out</option></select>
+          </label>
+          <label class="o-field"><span>Amount</span><input type="number" name="amount" min="0.01" step="0.01" value={entryForm ? str(entryForm, 'amount', 32) : edit?.amount} required /></label>
         </div>
-      </section>
-    );
-  })}
+        <label class="o-field"><span>Description (optional)</span><input name="description" maxlength="250" value={entryForm ? str(entryForm, 'description', 250) : edit?.description} /></label>
+        <div><button class="o-btn primary" type="submit">{edit ? 'Save changes' : 'Record entry'}</button></div>
+      </form>
+
+      <form method="get" class="o-filters">
+        <label class="o-field"><span>View date</span><input type="date" name="date" min={minDate} max={maxDate} value={date} required /></label>
+        <label class="o-field">
+          <span>Account</span>
+          <select name="account">
+            <option value="" selected={!selected}>All cash book accounts</option>
+            {accounts.map((account) => <option value={account.id} selected={selected?.id === account.id}>{account.name} ({account.currency})</option>)}
+          </select>
+        </label>
+        <button class="o-btn" type="submit">Show day</button>
+        {date > minDate && <a class="o-btn" href={bookHref(addDays(date, -1))}>Previous day</a>}
+        <a class="o-btn" href={bookHref(today())}>Today</a>
+        {date < maxDate && <a class="o-btn" href={bookHref(addDays(date, 1))}>Next day</a>}
+      </form>
+
+      <h2>{fmtDate(date)}</h2>
+      {book.map((account) => {
+        const money = (amount: number) => `${fmtNum(amount)} ${account.currency}`;
+        return (
+          <section class="o-card" style="margin-bottom:16px">
+            <div class="o-card-head"><h2>{account.name} <span class="small muted">{account.currency}</span></h2></div>
+            <div class="o-table-wrap">
+              <table class="o-table">
+                <thead><tr><th>Entry</th><th class="num">Cash in</th><th class="num">Cash out</th><th class="num">Balance</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Opening balance</th><td></td><td></td><td class="num">{money(account.opening)}</td></tr>
+                  {account.lines.length === 0 && <tr><td colspan="4" class="o-empty">No entries on this date.</td></tr>}
+                  {account.lines.map((line) => (
+                    <tr>
+                      <td>{line.description || (line.direction === 'in' ? 'Cash in' : 'Cash out')} <a class="small" href={`${bookHref(date, accountId, line.id)}#entry-form`}>Edit</a></td>
+                      <td class="num">{line.direction === 'in' ? money(line.amount) : ''}</td>
+                      <td class="num">{line.direction === 'out' ? money(line.amount) : ''}</td>
+                      <td class="num">{money(line.balance)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr><th scope="row">Day totals / closing balance</th><td class="num">{money(account.totalIn)}</td><td class="num">{money(account.totalOut)}</td><td class="num">{money(account.closing)}</td></tr>
+                </tfoot>
+              </table>
+            </div>
+          </section>
+        );
+      })}
+    </>
+  )}
 </OfficeLayout>

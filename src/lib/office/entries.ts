@@ -1155,100 +1155,6 @@ export interface AccountLine {
   balance: number;
 }
 
-interface AccountMovement {
-  date: string;
-  kind: AccountLineKind;
-  id: number;
-  party_id: number | null;
-  party_name: string | null;
-  shipment_id: number | null;
-  shipment_ref: string | null;
-  category: string | null;
-  description: string | null;
-  other_account: string | null;
-  method: string | null;
-  reference: string | null;
-  money_in: number;
-  money_out: number;
-}
-
-const ACCOUNT_MOVEMENTS = `
-       SELECT p.pay_date AS date,
-              CASE WHEN p.direction = 'in' THEN 'payment_in' ELSE 'payment_out' END AS kind,
-              p.id, p.party_id, pa.name AS party_name, p.shipment_id, s.ref AS shipment_ref,
-              NULL::text AS category, p.notes AS description, NULL::text AS other_account, p.method, p.reference,
-              CASE WHEN p.direction = 'in'  THEN p.amount ELSE 0 END AS money_in,
-              CASE WHEN p.direction = 'out' THEN p.amount ELSE 0 END AS money_out,
-              p.created_at, p.account_id
-         FROM office_payments p
-         JOIN office_parties pa ON pa.id = p.party_id
-         LEFT JOIN office_shipments s ON s.id = p.shipment_id
-        WHERE ($1::int IS NULL OR p.account_id = $1) AND ($2::date IS NULL OR p.pay_date <= $2)
-       UNION ALL
-       SELECT e.exp_date, 'expense', e.id, e.payee_id, pa.name, NULL::int, NULL::text,
-              e.category, e.description, NULL::text, e.method, e.reference,
-              0, e.amount, e.created_at, e.account_id
-         FROM office_expenses e LEFT JOIN office_parties pa ON pa.id = e.payee_id
-        WHERE ($1::int IS NULL OR e.account_id = $1) AND ($2::date IS NULL OR e.exp_date <= $2)
-       UNION ALL
-       SELECT t.tr_date, 'transfer_in', t.id, NULL::int, NULL::text, NULL::int, NULL::text,
-              NULL::text, t.notes, fa.name, NULL::text, t.reference,
-              t.amount_in, 0, t.created_at, t.to_account
-         FROM office_transfers t JOIN office_accounts fa ON fa.id = t.from_account
-        WHERE ($1::int IS NULL OR t.to_account = $1) AND ($2::date IS NULL OR t.tr_date <= $2)
-       UNION ALL
-       SELECT t.tr_date, 'transfer_out', t.id, NULL::int, NULL::text, NULL::int, NULL::text,
-              NULL::text, t.notes, ta.name, NULL::text, t.reference,
-              0, t.amount_out, t.created_at, t.from_account
-         FROM office_transfers t JOIN office_accounts ta ON ta.id = t.to_account
-        WHERE ($1::int IS NULL OR t.from_account = $1) AND ($2::date IS NULL OR t.tr_date <= $2)
-`;
-
-function accountLine(r: AccountMovement, balance: number): AccountLine {
-  let title: string;
-  let detail: string | null = null;
-  let href: string;
-  const method = r.method ? (METHODS as Record<string, string>)[r.method] ?? r.method : null;
-  switch (r.kind) {
-    case 'payment_in':
-    case 'payment_out':
-      title = `${r.kind === 'payment_in' ? 'Received from' : 'Paid to'} ${r.party_name}`;
-      detail = [method, r.description].filter(Boolean).join(' · ') || null;
-      href = `/office/payments/${r.id}`;
-      break;
-    case 'expense':
-      title = `Expense — ${expenseCategoryLabel(r.category ?? '')}`;
-      detail = [r.description, r.party_name ? `to ${r.party_name}` : null, method].filter(Boolean).join(' · ') || null;
-      href = `/office/expenses/${r.id}`;
-      break;
-    case 'transfer_in':
-      title = `Transfer from ${r.other_account}`;
-      detail = r.description;
-      href = `/office/transfers/${r.id}`;
-      break;
-    default:
-      title = `Transfer to ${r.other_account}`;
-      detail = r.description;
-      href = `/office/transfers/${r.id}`;
-  }
-  return {
-    date: r.date,
-    kind: r.kind,
-    id: r.id,
-    href,
-    title,
-    detail,
-    reference: r.reference,
-    party_id: r.party_id,
-    party_name: r.party_name,
-    shipment_id: r.shipment_id,
-    shipment_ref: r.shipment_ref,
-    money_in: r.money_in,
-    money_out: r.money_out,
-    balance,
-  };
-}
-
 /**
  * Every movement of one account, oldest first, with a running balance in the
  * account's own currency — the same rows and sum as ledger.ts
@@ -1263,9 +1169,55 @@ export async function accountLedger(
 ): Promise<{ opening: number; broughtForward: boolean; lines: AccountLine[]; closing: number; totalIn: number; totalOut: number; allTimeClosing: number } | null> {
   const acc = await one<{ opening_balance: number }>('SELECT opening_balance FROM office_accounts WHERE id = $1', [accountId]);
   if (!acc) return null;
-  const rows = await q<AccountMovement>(
-    `SELECT * FROM (${ACCOUNT_MOVEMENTS}) movements ORDER BY date, created_at, id, kind`,
-    [accountId, null],
+  const rows = await q<{
+    date: string;
+    kind: AccountLineKind;
+    id: number;
+    party_id: number | null;
+    party_name: string | null;
+    shipment_id: number | null;
+    shipment_ref: string | null;
+    category: string | null;
+    description: string | null;
+    other_account: string | null;
+    method: string | null;
+    reference: string | null;
+    money_in: number;
+    money_out: number;
+  }>(
+    `SELECT * FROM (
+       SELECT p.pay_date AS date,
+              CASE WHEN p.direction = 'in' THEN 'payment_in' ELSE 'payment_out' END AS kind,
+              p.id, p.party_id, pa.name AS party_name, p.shipment_id, s.ref AS shipment_ref,
+              NULL::text AS category, p.notes AS description, NULL::text AS other_account, p.method, p.reference,
+              CASE WHEN p.direction = 'in'  THEN p.amount ELSE 0 END AS money_in,
+              CASE WHEN p.direction = 'out' THEN p.amount ELSE 0 END AS money_out,
+              p.created_at
+         FROM office_payments p
+         JOIN office_parties pa ON pa.id = p.party_id
+         LEFT JOIN office_shipments s ON s.id = p.shipment_id
+        WHERE p.account_id = $1
+       UNION ALL
+       SELECT e.exp_date, 'expense', e.id, e.payee_id, pa.name, NULL::int, NULL::text,
+              e.category, e.description, NULL::text, e.method, e.reference,
+              0, e.amount, e.created_at
+         FROM office_expenses e LEFT JOIN office_parties pa ON pa.id = e.payee_id
+        WHERE e.account_id = $1
+       UNION ALL
+       SELECT t.tr_date, 'transfer_in', t.id, NULL::int, NULL::text, NULL::int, NULL::text,
+              NULL::text, t.notes, fa.name, NULL::text, t.reference,
+              t.amount_in, 0, t.created_at
+         FROM office_transfers t JOIN office_accounts fa ON fa.id = t.from_account
+        WHERE t.to_account = $1
+       UNION ALL
+       SELECT t.tr_date, 'transfer_out', t.id, NULL::int, NULL::text, NULL::int, NULL::text,
+              NULL::text, t.notes, ta.name, NULL::text, t.reference,
+              0, t.amount_out, t.created_at
+         FROM office_transfers t JOIN office_accounts ta ON ta.id = t.to_account
+        WHERE t.from_account = $1
+     ) x
+     ORDER BY date, created_at, id, kind`,
+    [accountId],
   );
 
   let running = round2(acc.opening_balance);
@@ -1282,74 +1234,51 @@ export async function accountLedger(
     if (to && r.date > to) continue;
     totalIn = round2(totalIn + r.money_in);
     totalOut = round2(totalOut + r.money_out);
-    lines.push(accountLine(r, running));
+    let title: string;
+    let detail: string | null = null;
+    let href: string;
+    const method = r.method ? (METHODS as Record<string, string>)[r.method] ?? r.method : null;
+    switch (r.kind) {
+      case 'payment_in':
+      case 'payment_out':
+        title = `${r.kind === 'payment_in' ? 'Received from' : 'Paid to'} ${r.party_name}`;
+        detail = [method, r.description].filter(Boolean).join(' · ') || null;
+        href = `/office/payments/${r.id}`;
+        break;
+      case 'expense':
+        title = `Expense — ${expenseCategoryLabel(r.category ?? '')}`;
+        detail = [r.description, r.party_name ? `to ${r.party_name}` : null, method].filter(Boolean).join(' · ') || null;
+        href = `/office/expenses/${r.id}`;
+        break;
+      case 'transfer_in':
+        title = `Transfer from ${r.other_account}`;
+        detail = r.description;
+        href = `/office/transfers/${r.id}`;
+        break;
+      default:
+        title = `Transfer to ${r.other_account}`;
+        detail = r.description;
+        href = `/office/transfers/${r.id}`;
+    }
+    lines.push({
+      date: r.date,
+      kind: r.kind,
+      id: r.id,
+      href,
+      title,
+      detail,
+      reference: r.reference,
+      party_id: r.party_id,
+      party_name: r.party_name,
+      shipment_id: r.shipment_id,
+      shipment_ref: r.shipment_ref,
+      money_in: r.money_in,
+      money_out: r.money_out,
+      balance: running,
+    });
   }
   const closing = lines.length ? lines[lines.length - 1].balance : opening;
   return { opening, broughtForward: !!from, lines, closing, totalIn, totalOut, allTimeClosing: running };
-}
-
-interface DailyCashAccount {
-  id: number;
-  name: string;
-  currency: string;
-  active: boolean;
-  opening: number;
-  totalIn: number;
-  totalOut: number;
-  closing: number;
-  lines: AccountLine[];
-}
-
-/** Account movements and opening balances from the same database snapshot. */
-export async function dailyCashBook(date: string, accountId: number | null): Promise<DailyCashAccount[]> {
-  const rows = await q<{
-    id: number;
-    name: string;
-    currency: string;
-    active: boolean;
-    opening: number;
-    movements: AccountMovement[];
-  }>(
-    `WITH movements AS (${ACCOUNT_MOVEMENTS}),
-     totals AS (
-       SELECT account_id,
-              SUM(money_in - money_out) FILTER (WHERE date < $2) AS brought_forward,
-              json_agg(movements ORDER BY created_at, id, kind) FILTER (WHERE date = $2) AS day_rows
-       FROM movements GROUP BY account_id
-     )
-     SELECT a.id, a.name, a.currency, a.active,
-            a.opening_balance + COALESCE(t.brought_forward, 0) AS opening,
-            COALESCE(t.day_rows, '[]'::json) AS movements
-     FROM office_accounts a LEFT JOIN totals t ON t.account_id = a.id
-     WHERE ($1::int IS NULL OR a.id = $1)
-     ORDER BY a.active DESC, a.name, a.id`,
-    [accountId, date],
-  );
-  return rows.map(({ movements, ...account }) => {
-    let balance = account.opening;
-    let totalIn = 0;
-    let totalOut = 0;
-    const lines = movements.map((movement) => {
-      totalIn = round2(totalIn + movement.money_in);
-      totalOut = round2(totalOut + movement.money_out);
-      balance = round2(balance + movement.money_in - movement.money_out);
-      return accountLine(movement, balance);
-    });
-    return { ...account, lines, totalIn, totalOut, closing: balance };
-  });
-}
-
-export function cashBookHref(date: string, accountId: number | null = null): string {
-  const params = new URLSearchParams({ date });
-  if (accountId) params.set('account', String(accountId));
-  return `/office/cash-book?${params}`;
-}
-
-/** Return to the cash book only from a form opened there. */
-export function cashBookBack(source: string | null, date: string, savedAccounts?: number[]): string | null {
-  if (source === null || source === '') return null;
-  const accountId = idParam(source);
-  return cashBookHref(date, !savedAccounts || (accountId && savedAccounts.includes(accountId)) ? accountId : null);
 }
 
 /* ------------------------------------------------------------------ */
